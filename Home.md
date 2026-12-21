@@ -43,7 +43,7 @@ Four files land in `./gen`:
 | | |
 |---|---|
 | OpenAPI versions | 3.0.x and 3.1.x |
-| Go version | 1.21+ (generated code uses generics and `log/slog`) |
+| Go version | 1.27+ (generated code uses `omitzero`, `errors.AsType`, generics, and `log/slog`) |
 | Server router | [chi v5](https://github.com/go-chi/chi) |
 | License | MIT |
 

@@ -10,7 +10,7 @@
 | `type: string` with `enum` | Named `string` type + typed constants + `Validate()` |
 | `type: integer` (scalar component) | Type alias (`type ID = int64`) |
 | `type: array` | `[]T` |
-| `type: object` with `additionalProperties: <T>` | `map[string]T` |
+| `type: object` with `additionalProperties: <T>` | `map[string]T` (a *named* map type with `Validate()` when `minProperties`/`maxProperties` are set) |
 | `allOf: [A, B, …]` | Single merged struct (properties + required deduplicated) |
 | `$ref: '#/components/schemas/X'` | The Go type `X` (or `*X` if optional/nullable) |
 
@@ -30,7 +30,7 @@ becomes:
 ```go
 type NewPet struct {
     Name string  `json:"name"`
-    Tag  *string `json:"tag,omitempty"`
+    Tag  *string `json:"tag,omitzero"`
 }
 
 func (v NewPet) Validate() error {
@@ -45,7 +45,7 @@ func (v NewPet) Validate() error {
 
 - A property is non-pointer when it is in `required:` *and* not nullable.
 - A property is pointer when it is optional **or** nullable (3.0's `nullable: true` or 3.1's `type: [..., "null"]`).
-- The `omitempty` JSON tag is applied to optional fields so absent values stay absent on the wire.
+- The `omitzero` JSON tag (Go 1.24+) is applied to optional fields so absent (`nil`) values stay absent on the wire, while explicitly empty slices/maps (`[]T{}`) serialize as `[]`/`{}`.
 
 ## Enums
 
@@ -138,7 +138,7 @@ import (
 type User struct {
     Username string   `json:"username"`
     Age      int      `json:"age"`
-    Tags     []string `json:"tags,omitempty"`
+    Tags     []string `json:"tags,omitzero"`
 }
 
 var (
@@ -216,6 +216,18 @@ type Timestamp = time.Time
 
 A schema with `x-go-type` skips struct / enum / `Validate()` generation entirely — the alias is the whole output. See [Vendor Extensions](Vendor-Extensions) for the full contract.
 
+## Name collisions are rejected at generation time
+
+Every package-level identifier the generator will emit — component type
+names, enum constants, `<OpName>Params` / `<OpName>Headers` / `<OpName>Body`
+types, and the `New<Scheme>` auth wrappers — is claimed in one shared
+namespace, seeded with the fixed declarations of the generated runtime
+(`Client`, `ServerInterface`, `SecretString`, …). Two spec values landing on
+the same Go name (`a-b` and `a_b` both become `AB`; a schema named
+`Client`) are rejected with an error naming both origins instead of writing
+a file that fails with `X redeclared` at your `go build`. `go/format` cannot
+catch these — redeclaration is a type-check error, not a syntax error.
+
 ## Constraint keywords that ARE enforced
 
 These produce checks inside the generated `Validate()`:
@@ -223,7 +235,7 @@ These produce checks inside the generated `Validate()`:
 - Strings: `minLength`, `maxLength`, `pattern`
 - Numbers: `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` (both the 3.0 boolean and 3.1 numeric forms), `multipleOf`
 - Arrays: `minItems`, `maxItems`, `uniqueItems`, plus item-level string/number constraints — including `exclusiveMinimum`/`exclusiveMaximum` on items — enforced in a per-element loop
-- Maps (`additionalProperties`): `minProperties`, `maxProperties`
+- Maps (`additionalProperties`): `minProperties`, `maxProperties` — both on map-typed *properties* and on top-level map *schemas* (the latter become a named map type carrying its own `Validate()`)
 - Enums: `string`, `integer`, `number`, and `boolean` (named type + constant block + membership switch)
 
 NaN / ±Inf bounds (`minimum: .nan`, `maximum: .inf`) are emitted as `math.NaN()` / `math.Inf(±1)`; NaN/±Inf as *enum entries* are rejected at generation time because Go's `const` block requires constant expressions.

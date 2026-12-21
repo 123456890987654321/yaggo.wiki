@@ -39,7 +39,7 @@ middleware unless you have a specific reason to serve it.
 | `object` with `properties` | ✅ struct |
 | `object` with `additionalProperties: <schema>` | ✅ `map[string]T` |
 | `object` with `additionalProperties: true` | ✅ permissive (default) |
-| `object` with `additionalProperties: false` | ✅ strict — request bodies decode with `DisallowUnknownFields` (unknown JSON keys → 400) |
+| `object` with `additionalProperties: false` | ✅ strict — request bodies decode with `DisallowUnknownFields` (unknown JSON keys → 400); propagates through `allOf` branches |
 | `array` with `items` | ✅ `[]T` |
 | `string` | ✅ |
 | `string`/`integer`/`number`/`boolean` with `enum` | ✅ named type + constants + `Validate()` |

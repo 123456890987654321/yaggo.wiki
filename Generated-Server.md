@@ -65,9 +65,9 @@ func main() {
 For every operation, the generated route function:
 
 1. **Parses path parameters** with `strconv.ParseInt`/`ParseFloat`/`ParseBool` (typed to the spec). On parse failure → `ErrorHandler(400, "invalid path param '…'")`.
-2. **Collects query parameters** into the `<OpName>Params` struct. Required strings are written directly; optional values are pointers.
+2. **Collects query parameters** into the `<OpName>Params` struct. Required strings are written directly; optional values are pointers. A missing required parameter → `ErrorHandler(400, "missing required query parameter …")`; a present value that fails to parse as the declared scalar type → `ErrorHandler(400, "invalid query parameter …")` — for optional parameters too (an unparsable value is a client error, not an absent one).
 3. **Reads header parameters** with `r.Header.Get(name)`. A required header that comes back empty → `ErrorHandler(400, "missing required header …")`. A non-empty value that fails to parse as the declared scalar type → `ErrorHandler(400, "invalid header …")`. Optional values are pointers in the resulting `<OpName>Headers` struct.
-4. **Decodes the request body** as JSON (or whatever JSON-compatible content type the spec declares; see [OpenAPI Coverage](OpenAPI-Coverage#content-types)). On decode failure → `ErrorHandler(400, "invalid request body: …")`.
+4. **Decodes the request body** as JSON (or whatever JSON-compatible content type the spec declares; see [OpenAPI Coverage](OpenAPI-Coverage#content-types)). On decode failure → `ErrorHandler(400, "invalid request body: …")`. Trailing bytes after the JSON value (`{"a":1}garbage`, `{}{}`) are rejected with 400 as well — `json.Decoder` stops at the end of the first value, so without the explicit check a smuggled suffix would be silently accepted.
 5. **Calls `body.Validate()`** if the body type has the method — but only when a body was actually received. For `requestBody.required: false`, an absent body produces a zero-value struct that is **not** validated (calling `Validate()` on a zero struct would incorrectly reject required fields). On validation failure → `ErrorHandler(400, err)`. The generated `Validate()` covers `required`, `minLength`/`maxLength`, `pattern`, `minimum`/`maximum`, `minItems`/`maxItems`, and recursive validation of enum/struct fields — see [Generated Types](Generated-Types#validation).
 6. **Invokes your `ServerInterface` method.** You own the response from there.
 
@@ -86,7 +86,7 @@ api.RegisterHandlers(r, &server{},
 | `WithMiddleware(mw)` | Append an `http.Handler` middleware. Applied to every generated route. Multiple calls compose outer-first. |
 | `WithErrorHandler(h)` | Replace the default JSON error renderer. Signature: `func(w, r, err, status int)`. |
 
-The default error handler writes `{"error": "<err.Error()>"}` as `application/json` with the given status.
+The default error handler writes `{"error": "<http.StatusText(status)>"}` as `application/json` — the wrapped `err` is **never** echoed to the client (decoder messages can quote user-sent bytes). The full `err` still reaches a custom `ErrorHandler` for server-side logging.
 
 ## Response writers
 
@@ -168,6 +168,8 @@ When a request-body schema declares `additionalProperties: false`, the
 generated decoder calls `json.Decoder.DisallowUnknownFields()`, so a payload
 carrying keys not present in the schema is rejected with HTTP 400 rather than
 silently ignored. Schemas without that keyword decode permissively, as before.
+For `allOf` compositions the flag propagates: strictness declared on any
+branch (or on the composing schema itself) marks the merged body strict.
 
 ## TLS / HTTPS
 

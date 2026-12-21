@@ -8,7 +8,7 @@
 c, err := api.NewClient("https://api.example.com")
 if err != nil { /* invalid URL */ }
 
-pets, err := c.ListPets(ctx, ptr(int32(10)), ptr(api.PetStatusAvailable))
+pets, err := c.ListPets(ctx, new(int32(10)), new(api.PetStatusAvailable))
 buddy, err := c.CreatePet(ctx, api.NewPet{Name: "Buddy"})
 err  = c.DeletePet(ctx, buddy.Id)
 ```
@@ -70,11 +70,14 @@ c, err := api.NewClient("https://api.example.com",
 > attach default query params via `WithRequestEditor` instead, so request
 > paths can't silently merge with the base URL's query.
 
-> **Redirect scheme-downgrade protection.** The default client installs a
-> `CheckRedirect` policy that removes the `Authorization` header when a
-> redirect crosses from `https` to `http` on the same host. If you supply
-> your own client via `WithHTTPClient`, add an equivalent `CheckRedirect`
-> if your threat model requires it. See [Authentication](Authentication#redirect-scheme-downgrade-protection).
+> **Redirect protection.** The default client installs a `CheckRedirect`
+> policy that strips all request headers except content negotiation
+> (`Accept*`, `Content-Type`, `User-Agent`) whenever a redirect downgrades
+> from `https` to `http` or targets a different host — covering
+> `Authorization` *and* custom credential headers such as `X-API-Key`, which
+> Go's own sensitive-header list does not protect. If you supply your own
+> client via `WithHTTPClient`, add an equivalent `CheckRedirect` if your
+> threat model requires it. See [Authentication](Authentication#redirect-scheme-downgrade-protection).
 
 ## RequestEditor
 

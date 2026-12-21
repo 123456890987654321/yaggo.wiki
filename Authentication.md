@@ -168,23 +168,25 @@ In each case the generator emits a single-line comment in `auth.go` explaining t
 
 ## Redirect scheme-downgrade protection
 
-Go's `net/http` client copies the `Authorization` header to redirect requests
-whenever the destination is the same host — without checking whether the scheme
-changed from `https` to `http`. This means a server that responds to an
-initial HTTPS request with `301 → http://same-host/path` can silently receive
-credentials in cleartext.
+Go's `net/http` client protects only a fixed list of sensitive headers
+(`Authorization`, `Cookie`, …) when a redirect leaves the original domain, and
+performs no check at all for a scheme downgrade on the same host. Two gaps
+follow: an HTTPS request answered with `301 → http://same-host/path` silently
+resends `Authorization` in cleartext, and a *custom* credential header — an
+`X-API-Key` installed via `WithHeader` or a `RequestEditor` — is forwarded to
+**any** host the server redirects to.
 
-The generated `client.go` closes this gap with a custom `CheckRedirect` policy
-installed on the default `*http.Client`:
+The generated `client.go` closes both gaps with a `CheckRedirect` policy
+installed on the default `*http.Client`. Whenever the redirect chain leaves
+the original security context — the scheme downgrades from `https`, or the
+target host differs from the initial host — the policy strips **every**
+request header except a content-negotiation allowlist (`Accept`,
+`Accept-Encoding`, `Accept-Language`, `Content-Type`, `User-Agent`). The
+client cannot know which custom headers carry credentials, so it drops them
+all rather than guessing.
 
-```go
-func safeRedirectPolicy(req *http.Request, via []*http.Request) error {
-    if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
-        req.Header.Del("Authorization")
-    }
-    return nil
-}
-```
+Same-host redirects that keep the scheme (or upgrade it) pass headers through
+unchanged.
 
 The policy fires automatically when `NewClient` is called without
 `WithHTTPClient`. If you supply your own `*http.Client` via `WithHTTPClient`,
@@ -196,7 +198,7 @@ model requires it.
 | | |
 |---|---|
 | HTTPS enforcement | Default-on for every auth helper; explicit `AllowInsecure()` opt-out per editor. |
-| Redirect scheme downgrade | `Authorization` header stripped automatically on HTTPS→HTTP redirect by the default client's `CheckRedirect`. |
+| Redirects | All non-content-negotiation headers (including custom API-key headers) stripped by the default client's `CheckRedirect` on HTTPS→HTTP downgrade and on any cross-host redirect. |
 | Error messages | Mechanism name + URL scheme only — secrets never appear in error text (verified by tests). |
 | Leak surface | Five common paths plugged (`fmt`/JSON/text/slog/`%#v`); reflection and `string()` bypass are intentional. |
 | Generator output audit | Unit tests assert the literal `[REDACTED]` placeholder is present and that no `Reveal()`-into-fmt pattern is emitted. |
